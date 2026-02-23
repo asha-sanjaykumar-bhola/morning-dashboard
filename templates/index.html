@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Morning Dashboard</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div>
+        <div class="title">Morning Dashboard</div>
+        <div class="small">A concise start for a healthier, greener day</div>
+      </div>
+      <div class="row">
+        <div class="muted">Location</div>
+        <select id="locationSelect">
+          <option value="kolkata">Kolkata</option>
+          <option value="nyc">New York</option>
+          <option value="local">Use my location</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card col-6" id="weatherCard">
+        Loading weather...
+      </div>
+
+      <div class="card col-6" id="commuteCard">
+        Loading commute...
+      </div>
+
+      <div class="card col-8" id="newsCard">
+        Loading news...
+      </div>
+
+      <div class="card col-4" id="calendarCard">
+        Loading calendar...
+      </div>
+
+      <div class="card col-6" id="wellbeingCard">
+        Loading wellbeing...
+      </div>
+
+      <div class="card col-6" id="co2Card">
+        Loading CO₂ history...
+      </div>
+    </div>
+  </div>
+
+<script>
+const API_BASE = '/api';
+
+let loc = { lat: 22.5726, lon: 88.3639 }; // default Kolkata
+
+document.getElementById('locationSelect').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (v === 'kolkata') {
+    loc = { lat: 22.5726, lon: 88.3639 };
+    reloadAll();
+  } else if (v === 'nyc') {
+    loc = { lat: 40.7128, lon: -74.0060 };
+    reloadAll();
+  } else if (v === 'local') {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(p => {
+        loc = { lat: p.coords.latitude, lon: p.coords.longitude };
+        reloadAll();
+      }, err => { alert('Geolocation denied or unavailable'); });
+    } else alert('Geolocation not supported');
+  }
+});
+
+async function fetchJSON(path) {
+  const r = await fetch(path, {cache:'no-store'});
+  return r.json();
+}
+
+async function loadWeather() {
+  const el = document.getElementById('weatherCard');
+  el.innerHTML = 'Loading weather...';
+  try {
+    const data = await fetchJSON(`${API_BASE}/weather?lat=${loc.lat}&lon=${loc.lon}`);
+    const w = data.weather || {};
+    const a = data.air?.list?.[0];
+    const temp = w.main ? w.main.temp : '—';
+    const cond = w.weather && w.weather[0] ? w.weather[0].description : '';
+    const aqi = a ? a.main.aqi : null;
+    const pm25 = a ? a.components.pm2_5 : null;
+    const aqiText = aqi === 1 ? 'Good' : aqi === 2 ? 'Fair' : aqi === 3 ? 'Moderate' : aqi === 4 ? 'Poor' : aqi === 5 ? 'Very poor' : '—';
+
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div style="font-weight:700;font-size:18px">Weather</div>
+          <div class="small">${cond} • ${temp}°C</div>
+        </div>
+        <div style="text-align:right">
+          <div class="small">AQI: <strong>${aqiText}</strong></div>
+          <div class="small">PM2.5: ${pm25 ? pm25 + ' μg/m³' : '—'}</div>
+        </div>
+      </div>
+      <div style="margin-top:10px">
+        <div class="small">Suggestions</div>
+        <ul>
+          <li>${(aqi === null || aqi <= 2) ? 'Good day for outdoor activity' : 'Limit intense outdoor exercise'}</li>
+          <li>${(temp !== '—' && temp > 30) ? 'High temp — hydrate & wear light clothing' : 'Consider a light layer if cool'}</li>
+        </ul>
+      </div>
+    `;
+  } catch (err) {
+    console.error(err);
+    el.innerHTML = '<div>Error loading weather</div>';
+  }
+}
+
+async function loadNews() {
+  const el = document.getElementById('newsCard');
+  el.innerHTML = 'Loading news...';
+  try {
+    const data = await fetchJSON(`${API_BASE}/news`);
+    const headlines = data.headlines || [];
+    const good = data.good_news;
+    el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:700">Top Headlines</div>
+        <div class="small">Curated</div>
+      </div>
+      <ul>
+        ${headlines.slice(0,6).map(h => `<li style="margin-top:8px"><a href="${h.link}" target="_blank" rel="noreferrer">${h.title}</a><div class="small">${h.source_id || h.source || ''}</div></li>`).join('')}
+      </ul>
+      ${good ? `<div class="goodnews"><div style="font-weight:700">Good news</div><div style="margin-top:6px"><a href="${good.link}" target="_blank" rel="noreferrer">${good.title}</a></div></div>` : ''}
+    `;
+  } catch (err) {
+    console.error(err);
+    el.innerHTML = '<div>Error loading news</div>';
+  }
+}
+
+async function loadCalendar() {
+  const el = document.getElementById('calendarCard');
+  el.innerHTML = 'Loading calendar...';
+  try {
+    const events = await fetchJSON(`${API_BASE}/calendar`);
+    el.innerHTML = `<div style="font-weight:700">Today</div><div class="small">First few events</div><div style="margin-top:8px">
+      ${events.length === 0 ? `<div class="small">No events</div>` : events.slice(0,3).map(ev => `<div style="margin-bottom:10px"><div style="font-weight:600">${ev.title}</div><div class="small">${new Date(ev.start_iso).toLocaleString()}</div><div class="small">${ev.notes||''}</div></div>`).join('')}
+    </div>
+    <div style="margin-top:8px">
+      <button class="btn" onclick="showAddEvent()">Add event</button>
+    </div>`;
+  } catch (err) {
+    console.error(err);
+    el.innerHTML = '<div>Error loading calendar</div>';
+  }
+}
+
+function showAddEvent(){
+  const html = `
+    <div style="margin-top:8px">
+      <div class="small">Title</div>
+      <input id="evTitle" style="width:100%" />
+      <div class="small">Start (ISO)</div>
+      <input id="evStart" style="width:100%" placeholder="${new Date().toISOString()}" />
+      <div class="small">Notes</div>
+      <input id="evNotes" style="width:100%" />
+      <div style="margin-top:8px"><button class="btn" onclick="addEvent()">Save</button></div>
+    </div>
+  `;
+  document.getElementById('calendarCard').insertAdjacentHTML('beforeend', html);
+}
+
+async function addEvent(){
+  const title = document.getElementById('evTitle').value;
+  const start = document.getElementById('evStart').value || new Date().toISOString();
+  const notes = document.getElementById('evNotes').value || '';
+  if (!title) return alert('Title required');
+  await fetch(`${API_BASE}/calendar`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({title, start_iso:start, notes})});
+  loadCalendar();
+}
+
+async function loadWellbeing() {
+  const el = document.getElementById('wellbeingCard');
+  el.innerHTML = 'Loading wellbeing...';
+  const prompts = ['Do 3 deep breaths (4s in, 6s out)', 'Drink a glass of water', 'Stand and stretch for 60 seconds', 'Write one thing you\\'re grateful for', 'Take a 5-minute walk outside'];
+  const prompt = prompts[Math.floor(Math.random()*prompts.length)];
+  el.innerHTML = `
+    <div style="font-weight:700">Well-being</div>
+    <div class="small">Prompt: <em>${prompt}</em></div>
+    <div style="margin-top:8px">
+      <div class="small">Mood (1-5)</div>
+      <input id="moodRange" type="range" min="1" max="5" value="4" />
+      <div class="small">Notes</div>
+      <textarea id="moodNotes" rows="3" style="width:100%"></textarea>
+      <div style="margin-top:8px">
+        <button class="btn" onclick="saveWellbeing()">Save</button>
+      </div>
+    </div>
+  `;
+}
+
+async function saveWellbeing(){
+  const mood = document.getElementById('moodRange').value;
+  const notes = document.getElementById('moodNotes').value;
+  await fetch(`${API_BASE}/wellbeing`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({date_iso: new Date().toISOString(), mood, notes})});
+  alert('Saved — small wins add up.');
+}
+
+async function loadCO2History() {
+  const el = document.getElementById('co2Card');
+  el.innerHTML = 'Loading CO₂ history...';
+  try {
+    const rows = await fetchJSON(`${API_BASE}/co2/history`);
+    if (!rows || rows.length === 0) {
+      el.innerHTML = `<div style="font-weight:700; margin-bottom:10px">CO₂ Savings (recent)</div><div class="small">No records yet</div>`;
+      return;
+    }
+    el.innerHTML = `<div style="font-weight:700; margin-bottom:10px">CO₂ Savings (recent)</div>` + rows.map(h => `
+      <div style="margin-bottom:8px"><div><strong>${new Date(h.date_iso).toLocaleString()}</strong></div>
+      <div class="small">${h.mode_from} → ${h.mode_to} • ${Number(h.distance_km||0).toFixed(2)} km • saved ${(Number(h.co2_saved_grams||0)/1000).toFixed(2)} kg CO₂</div></div>
+    `).join('');
+  } catch (err) {
+    console.error(err);
+    document.getElementById('co2Card').innerHTML = '<div>Error loading CO₂</div>';
+  }
+}
+
+async function loadCommuteCard() {
+  const el = document.getElementById('commuteCard');
+  el.innerHTML = `
+    <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+      <input id="commStart" class="small" style="flex:1" value="${loc.lat},${loc.lon}" />
+      <input id="commEnd" class="small" style="flex:1" placeholder="end lat,lon" />
+      <button class="btn" onclick="computeRoute('driving-car')">Calc Car</button>
+      <button class="btn" onclick="computeRoute('cycling-regular')">Calc Bike</button>
+    </div>
+    <div class="small">Tip: enter start & end as "lat,lon" (or choose 'Use my location')</div>
+    <div id="commResult" style="margin-top:10px"></div>
+  `;
+}
+
+async function computeRoute(profile) {
+  const start = document.getElementById('commStart').value.trim();
+  const end = document.getElementById('commEnd').value.trim();
+  if (!start || !end) return alert('enter start and end');
+  const resultEl = document.getElementById('commResult');
+  resultEl.innerHTML = 'Calculating...';
+  try {
+    const r = await fetchJSON(`${API_BASE}/route?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&profile=${profile}`);
+    const summary = r.summary || {};
+    const dist = Number(summary.distance_km || 0).toFixed(2);
+    const mins = Math.round((Number(summary.duration_s||0))/60);
+    const co2kg = ((r.co2_estimate_grams || 0)/1000).toFixed(2);
+    resultEl.innerHTML = `<div style="font-weight:700">${profile.replace('-', ' ')}</div>
+      <div class="small">Distance: ${dist} km • Time: ${mins} min</div>
+      <div class="small">Estimated CO₂: ${co2kg} kg</div>`;
+
+    if (profile === 'driving-car') {
+      resultEl.insertAdjacentHTML('beforeend', `
+        <div style="margin-top:8px">
+          <div class="small">Greener alternatives:</div>
+          <button class="btn" onclick="chooseBike('${start}','${end}', ${dist}, ${r.co2_estimate_grams||0})">Choose bike (save ~${Math.round(r.co2_estimate_grams||0)} g)</button>
+          <button class="btn" style="margin-left:8px" onclick="chooseTransit(${dist}, ${r.co2_estimate_grams||0})">Choose transit (approx save)</button>
+        </div>
+      `);
+    }
+  } catch (err) {
+    console.error(err);
+    resultEl.innerHTML = 'Route calculation failed';
+  }
+}
+
+async function chooseBike(start, end, distance_km, car_co2_grams) {
+  // fetch bike route for actual distance/time
+  const alt = await fetchJSON(`${API_BASE}/route?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&profile=cycling-regular`);
+  const alt_dist = Number(alt.summary.distance_km || distance_km);
+  const saved = Math.max(0, (car_co2_grams - (alt.co2_estimate_grams || 0)));
+  await fetch(`${API_BASE}/co2/record`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    date_iso: new Date().toISOString(),
+    mode_from: 'car',
+    mode_to: 'bike',
+    distance_km: alt_dist,
+    co2_saved_grams: saved
+  })});
+  alert('Saved CO₂ record — good job!');
+  loadCO2History();
+}
+
+async function chooseTransit(distance_km, car_co2_grams) {
+  // approximate transit at 80 g/km (conservative)
+  const transitApprox = distance_km * 80;
+  const saved = Math.max(0, car_co2_grams - transitApprox);
+  await fetch(`${API_BASE}/co2/record`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    date_iso: new Date().toISOString(),
+    mode_from: 'car',
+    mode_to: 'public transport',
+    distance_km: distance_km,
+    co2_saved_grams: saved
+  })});
+  alert('Saved CO₂ record — good job!');
+  loadCO2History();
+}
+
+async function reloadAll() {
+  await Promise.all([loadWeather(), loadNews(), loadCalendar(), loadWellbeing(), loadCO2History(), loadCommuteCard()]);
+}
+
+// initial load
+reloadAll();
+
+</script>
+</body>
+</html>
